@@ -12,7 +12,17 @@ ale widzi tylko kopie ze znacznikami `[OSOBA_1]`. Prawdziwe dane zostają na Two
 | `.claude/hooks/cenzor_hook.py` | Blokada: dokument z danymi trafia do agenta tylko przez Cenzora |
 | `.claude/settings.json` | Podłączenie hooka |
 | `dokumenty/` | Tu wrzucasz dokumenty z danymi |
-| `gotowe/` | Tu Cenzor zapisuje gotowe pliki z prawdziwymi danymi. Agent ich nie czyta |
+| `wyniki/` | Tu agent zapisuje swoją pracę ze znacznikami `[OSOBA_1]` |
+| `gotowe/` | Tu Cenzor zapisuje te same wyniki z prawdziwymi danymi. Agent ich nie czyta, otwierasz je Ty |
+
+## Jak to działa w obie strony
+
+1. Wrzucasz jeden albo kilka dokumentów do `dokumenty/` i piszesz np. „podsumuj mi to”.
+2. Agent czyta kopie ze znacznikami. Cały folder ma jeden słownik, więc `[OSOBA_1]` to ta sama osoba w każdym dokumencie.
+3. Agent zapisuje podsumowanie ze znacznikami w `wyniki/` i zamawia u Cenzora wersję z prawdziwymi danymi.
+4. Cenzor zapisuje ją w `gotowe/`. Agent dostaje tylko ścieżkę, Ty otwierasz plik.
+
+Słownik leży poza tym folderem, w `~/.cenzor/slowniki/`, z prawami tylko dla Ciebie.
 
 ## Instalacja
 

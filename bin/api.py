@@ -6,15 +6,21 @@ ze znacznikami i sciezki plikow, nigdy oryginal ani zawartosc slownika.
 
     venv/bin/python bin/api.py            # port 8770, zmiana: CENZOR_API_PORT=8771
 
-POST /wytnij  {"plik": "/pelna/sciezka/umowa.pdf", "jezyk": "pl", "wyjscie": "/opcjonalnie/umowa-anon.txt"}
-  -> {"tekst": "... [OSOBA_1] ...", "plik_anon": "...", "slownik": "...-slownik.json", "wycietych": 12, "roznych": 7}
-POST /odkrec  {"tekst" albo "plik": ..., "slownik": "...-slownik.json", "wyjscie": "/pelna/sciezka/gotowe.txt"}
-  -> {"zapisano": "/pelna/sciezka/gotowe.txt", "wstawiono": 9}   (tekstu z prawdziwymi danymi API nie oddaje)
+Jeden slownik na folder roboczy (~/.cenzor/slowniki/): ta sama osoba ma te sama etykiete
+we wszystkich dokumentach folderu. Folder to rodzic dokumenty/ (albo pole "folder").
+
+POST /wytnij  {"plik": "/folder/dokumenty/umowa.pdf"}
+  -> {"tekst": "... [OSOBA_1] ...", "plik_anon": "...", "slownik": "<sciezka>", "wycietych": 12, "roznych": 7}
+POST /odkrec  {"plik" albo "tekst": ..., "wyjscie": "/folder/gotowe/podsumowanie.md"}
+  -> {"zapisano": "/folder/gotowe/podsumowanie.md", "wstawiono": 9}   (prawdziwych danych API nie oddaje)
+  Slownik folderu API bierze samo (folder = rodzic gotowe/); mozna tez podac "slownik".
 GET  /zdrowie -> {"status": "ok"}
 """
 import functools
+import hashlib
 import json
 import os
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -54,6 +60,24 @@ def sciezka(dane, pole, musi_istniec=True):
     return p
 
 
+def folder_roboczy(dane, sciezka_pliku, znak):
+    """Folder, do ktorego nalezy wspolny slownik: podany wprost albo rodzic folderu `znak`
+    (dokumenty/ przy wycinaniu, gotowe/ przy odkrecaniu)."""
+    if dane.get("folder"):
+        return sciezka(dane, "folder", musi_istniec=False).resolve()
+    sciezka_pliku = sciezka_pliku.resolve()
+    for przodek in sciezka_pliku.parents:
+        if przodek.name == znak:
+            return przodek.parent
+    return sciezka_pliku.parent
+
+
+def slownik_folderu(folder):
+    """Jeden slownik na folder roboczy: ta sama osoba ma te sama etykiete we wszystkich dokumentach."""
+    nazwa = hashlib.sha256(str(folder).encode()).hexdigest()[:16]
+    return KATALOG / "slowniki" / f"{nazwa}.json"
+
+
 def wytnij(dane):
     zrodlo = sciezka(dane, "plik")
     konfig = A.wczytaj_konfig()
@@ -62,28 +86,37 @@ def wytnij(dane):
         tekst, format_pliku = wczytaj(zrodlo)
     except BladOdczytu as e:
         raise Blad(422, str(e))
+    plik_slownika = slownik_folderu(folder_roboczy(dane, zrodlo, "dokumenty"))
+    dotychczasowy = json.loads(plik_slownika.read_text(encoding="utf-8")) if plik_slownika.exists() else {}
     trafienia = A.znajdz(tekst, konfig)
-    czysty, slownik = A.podmien(tekst, trafienia)
+    czysty, slownik = A.podmien(tekst, trafienia, dotychczasowy)
     if dane.get("wyjscie"):
         wyjscie = sciezka(dane, "wyjscie", musi_istniec=False)
     else:
-        wyjscie = zrodlo.with_name(zrodlo.stem + "-anon" + (zrodlo.suffix if format_pliku == "txt" else ".txt"))
+        skrot = hashlib.sha256(str(zrodlo.resolve()).encode()).hexdigest()[:10]
+        wyjscie = KATALOG / "kopie" / skrot / f"{zrodlo.stem}-anon.txt"
     wyjscie.parent.mkdir(parents=True, exist_ok=True)
-    plik_slownika = wyjscie.with_name(wyjscie.stem + "-slownik.json")
     wyjscie.write_text(czysty, encoding="utf-8")
+    plik_slownika.parent.mkdir(parents=True, exist_ok=True)
     plik_slownika.write_text(json.dumps(slownik, ensure_ascii=False, indent=2), encoding="utf-8")
     A.zabezpiecz(plik_slownika)
+    etykiety = set(re.findall(r"\[[A-Z_]+_\d+\]", czysty))
     return {"tekst": czysty, "plik_anon": str(wyjscie), "slownik": str(plik_slownika),
-            "wycietych": len(trafienia), "roznych": len(slownik), "format": format_pliku}
+            "wycietych": len(trafienia), "roznych": len(etykiety & set(slownik)), "format": format_pliku}
 
 
 def odkrec(dane):
-    plik_slownika = sciezka(dane, "slownik")
+    wyjscie = sciezka(dane, "wyjscie", musi_istniec=False)
+    if dane.get("slownik"):
+        plik_slownika = sciezka(dane, "slownik")
+    else:
+        plik_slownika = slownik_folderu(folder_roboczy(dane, wyjscie, "gotowe"))
+        if not plik_slownika.exists():
+            raise Blad(404, "Ten folder nie ma jeszcze slownika. Najpierw /wytnij dokumenty z jego dokumenty/.")
     if isinstance(dane.get("tekst"), str):
         tekst = dane["tekst"]
     else:
         tekst = sciezka(dane, "plik").read_text(encoding="utf-8")
-    wyjscie = sciezka(dane, "wyjscie", musi_istniec=False)
     if wyjscie.exists() and not dane.get("nadpisz"):
         raise Blad(409, f"Plik juz istnieje: {wyjscie}. Podaj inna sciezke albo \"nadpisz\": true.")
     slownik = json.loads(plik_slownika.read_text(encoding="utf-8"))

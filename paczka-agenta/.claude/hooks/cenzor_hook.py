@@ -6,7 +6,7 @@ Podlaczony w .claude/settings.json tej paczki (Read, Grep, Bash, UserPromptSubmi
   odczyt idzie przez API (/wytnij), agent dostaje kopie ze znacznikami [OSOBA_1].
 - Formaty, ktorych Cenzor nie czyta (Excel, PowerPoint, stary Word, RTF, poczta, obrazy
   w dokumenty/): blokada z rada, jak zapisac plik.
-- Folder gotowe/, pliki -slownik.json i pliki zapisane przez /odkrec: blokada.
+- Folder gotowe/, slowniki (~/.cenzor/slowniki, pliki -slownik.json) i pliki zapisane przez /odkrec: blokada.
 - Terminal: polecenie, ktore dotyka dokumentu, przechodzi tylko jako curl do /wytnij
   albo /odkrec, ewentualnie ls (lista nazw). Reszta: blokada.
 - Wiadomosc z dokumentem dolaczonym znakiem @: blokada.
@@ -25,6 +25,7 @@ from pathlib import Path
 API = os.environ.get("CENZOR_API", "http://127.0.0.1:8770").rstrip("/")
 KATALOG = Path(os.environ.get("CENZOR_KATALOG", Path.home() / ".cenzor")).expanduser()
 KOPIE = (KATALOG / "kopie").resolve()
+SLOWNIKI = (KATALOG / "slowniki").resolve()
 CENZOR_CZYTA = {".pdf", ".docx", ".odt"}
 TEKSTOWE = {".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".eml", ".log", ".yaml", ".yml"}
 NIE_CZYTA = {".doc", ".rtf", ".xlsx", ".xls", ".xlsm", ".ods", ".pptx", ".ppt", ".odp", ".pages",
@@ -63,15 +64,15 @@ def w_folderze(sciezka, folder):
 def zakazany(sciezka, dane):
     """Pliki, ktorych agent nie czyta w zadnej postaci."""
     return (str(sciezka).endswith(SLOWNIK) or str(sciezka) in odkrecone()
-            or w_folderze(sciezka, projekt(dane) / "gotowe"))
+            or w_folderze(sciezka, SLOWNIKI) or w_folderze(sciezka, projekt(dane) / "gotowe"))
 
 
-def wytnij(plik):
+def wytnij(plik, folder):
     skrot = hashlib.sha256(str(plik).encode()).hexdigest()[:10]
     wyjscie = KOPIE / skrot / f"{plik.stem}-anon.txt"
     zapytanie = urllib.request.Request(
         f"{API}/wytnij", method="POST", headers={"Content-Type": "application/json"},
-        data=json.dumps({"plik": str(plik), "wyjscie": str(wyjscie)}).encode())
+        data=json.dumps({"plik": str(plik), "wyjscie": str(wyjscie), "folder": str(folder)}).encode())
     with urllib.request.urlopen(zapytanie, timeout=180) as r:
         return json.loads(r.read())
 
@@ -96,7 +97,7 @@ def czytanie(dane):
     if not sciezka.is_file():
         sys.exit(0)  # Read sam zglosi brak pliku
     try:
-        wynik = wytnij(sciezka)
+        wynik = wytnij(sciezka, projekt(dane))
     except Exception as e:
         zablokuj(f"Cenzor API nie odpowiada ({type(e).__name__}). Dokument zablokowany. "
                  "Czlowiek musi uruchomic API: venv/bin/python bin/api.py w katalogu Cenzora.")
@@ -104,14 +105,14 @@ def czytanie(dane):
     nowe["file_path"] = wynik["plik_anon"]
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
           "permissionDecisionReason": f"Cenzor wycial {wynik['wycietych']} miejsc z {sciezka.name}. "
-                                      f"Agent czyta kopie ze znacznikami. Slownik: {wynik['slownik']}",
+                                      "Agent czyta kopie ze znacznikami.",
           "updatedInput": nowe}}, ensure_ascii=False))
     sys.exit(0)
 
 
 def wrazliwy_tekst(tekst, dane):
     p = projekt(dane)
-    return bool(WZOR_ROZSZERZENIA.search(tekst) or SLOWNIK in tekst
+    return bool(WZOR_ROZSZERZENIA.search(tekst) or SLOWNIK in tekst or "slowniki" in tekst
                 or any(x in tekst for x in odkrecone())
                 or re.search(r"(^|[\s'\"/=])(dokumenty|gotowe)(/|\b)", tekst)
                 or str(p / "dokumenty") in tekst or str(p / "gotowe") in tekst)

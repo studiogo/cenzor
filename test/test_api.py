@@ -213,3 +213,42 @@ def test_ligatury_z_pdf_nie_chowaja_imienia():
     assert tekst.startswith("Zofia")
     wynik = A.podmien(tekst, A.znajdz(tekst, konfig))[0]
     assert "Zofia" not in wynik
+
+
+# --- wspolny slownik folderu ---
+
+def test_wspolna_numeracja_w_folderze_i_osobna_w_innym(srodowisko, tmp_path):
+    folder, inny = tmp_path / "klient", tmp_path / "inny"
+    for f in (folder, inny):
+        (f / "dokumenty").mkdir(parents=True)
+    a, b, c = folder / "dokumenty" / "a.txt", folder / "dokumenty" / "b.txt", inny / "dokumenty" / "c.txt"
+    a.write_text("Umowe podpisali Jan Kowalski i Anna Nowak.\n", encoding="utf-8")
+    b.write_text("Anna Nowak zadzwoni do Piotr Zielinski jutro.\n", encoding="utf-8")
+    c.write_text("Piotr Zielinski zadzwoni jutro.\n", encoding="utf-8")
+    _, wa = zapytaj(srodowisko["adres"], "/wytnij", {"plik": str(a)})
+    _, wb = zapytaj(srodowisko["adres"], "/wytnij", {"plik": str(b)})
+    _, wc = zapytaj(srodowisko["adres"], "/wytnij", {"plik": str(c)})
+    assert wa["slownik"] == wb["slownik"] != wc["slownik"]
+    slownik = json.loads(Path(wb["slownik"]).read_text(encoding="utf-8"))
+    anna = next(e for e, o in slownik.items() if o == "Anna Nowak")
+    assert anna in wa["tekst"] and anna in wb["tekst"]
+    assert len([o for o in slownik.values() if "Nowak" in o]) == 1
+    assert wc["tekst"].startswith("[OSOBA_1]")
+
+
+def test_odkrec_bez_podawania_slownika_bierze_slownik_folderu(srodowisko, tmp_path):
+    folder = tmp_path / "klient"
+    (folder / "dokumenty").mkdir(parents=True)
+    plik = folder / "dokumenty" / "a.txt"
+    plik.write_text(DOKUMENT, encoding="utf-8")
+    _, w = zapytaj(srodowisko["adres"], "/wytnij", {"plik": str(plik)})
+    wynik = folder / "wyniki" / "podsumowanie.md"
+    wynik.parent.mkdir()
+    wynik.write_text("Podsumowanie: " + w["tekst"], encoding="utf-8")
+    gotowe = folder / "gotowe" / "podsumowanie.md"
+    kod, odp = zapytaj(srodowisko["adres"], "/odkrec", {"plik": str(wynik), "wyjscie": str(gotowe)})
+    assert kod == 200 and "Kowalski" not in json.dumps(odp, ensure_ascii=False)
+    assert gotowe.read_text(encoding="utf-8") == "Podsumowanie: " + DOKUMENT
+    pusty = tmp_path / "pusty"
+    kod, _ = zapytaj(srodowisko["adres"], "/odkrec", {"tekst": "[OSOBA_1]", "wyjscie": str(pusty / "gotowe" / "x.md")})
+    assert kod == 404
