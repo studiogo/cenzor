@@ -248,35 +248,14 @@ danymi Cenzor zapisuje do pliku, który otwierasz Ty, a agentowi zwraca tylko ś
    Odkręcenie: `POST /odkrec` z `{"tekst": "...", "slownik": "...-slownik.json", "wyjscie": "/ścieżka/gotowe.txt"}`.
    Przykłady z `curl` są w [SKILL.md](SKILL.md).
 
-3. Blokada, żeby agent nie przeczytał dokumentu przez pomyłkę. Dopisz do
-   `.claude/settings.json` w katalogu, w którym pracujesz z dokumentami
-   (ścieżkę zamień na swoją):
+3. Blokada, żeby agent nie przeczytał dokumentu przez pomyłkę: gotowa paczka
+   w folderze [`paczka-agenta/`](paczka-agenta/README.md). Skopiuj go jako swój
+   folder roboczy, wrzuć dokumenty do `dokumenty/` i uruchom w nim `claude`. W środku:
+   zasady dla agenta (`CLAUDE.md`), skill `cenzor-dokumenty`, hook i jego podłączenie.
 
-   ```json
-   {
-     "hooks": {
-       "PreToolUse": [
-         { "matcher": "Read|Bash",
-           "hooks": [ { "type": "command", "command": "python3 /ścieżka/do/cenzor/hooki/cenzor_hook.py", "timeout": 180 } ] }
-       ],
-       "UserPromptSubmit": [
-         { "hooks": [ { "type": "command", "command": "python3 /ścieżka/do/cenzor/hooki/cenzor_hook.py" } ] }
-       ]
-     }
-   }
-   ```
-
-   Co robi hook:
-   - PDF otwierany narzędziem Read zamienia na kopię z Cenzora (agent widzi znaczniki).
-   - Otwieranie PDF, DOCX i ODT w terminalu blokuje, przepuszcza tylko zapytanie `curl` do API.
-     Pliki Word Claude Code i tak odrzuca w narzędziu Read jako binarne, więc agent idzie przez API.
-   - Blokuje odczyt słownika i plików zapisanych przez `/odkrec`.
-   - Blokuje wiadomość z dokumentem dołączonym znakiem `@` (taki plik omija narzędzie Read).
-   - Gdy API nie odpowiada, blokuje dokument. Lepiej nic niż oryginał.
-
-   Granica: hook rozpoznaje dokument po nazwie pliku w poleceniu. Polecenie napisane
-   tak, żeby tę nazwę ukryć, przejdzie. Hook chroni przed pomyłką agenta, nie przed
-   kimś, kto celowo go obchodzi. Zwykłego tekstu wklejonego do czatu nie zatrzyma.
+   Granica: hook rozpoznaje dokument po nazwie i folderze. Polecenie napisane tak,
+   żeby to ukryć, przejdzie. Hook chroni przed pomyłką agenta, nie przed kimś, kto
+   celowo go obchodzi. Zwykłego tekstu wklejonego do czatu nie zatrzyma.
 
 ## Licencja
 

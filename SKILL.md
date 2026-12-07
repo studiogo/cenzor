@@ -68,11 +68,8 @@ Zasady dla agenta:
 - Dokumentu z danymi nie otwieraj inaczej niz przez API (albo Read z hookiem ponizej).
 - Nie czytaj pliku `-slownik.json` ani pliku zapisanego przez /odkrec. Otwiera je czlowiek.
 
-Blokada (hook): `hooki/cenzor_hook.py` pilnuje, zeby agent nie przeczytal dokumentu
-nawet przez pomylke. PDF czytany narzedziem Read zamienia na kopie z Cenzora,
-blokuje otwieranie PDF, DOCX i ODT w terminalu (poza zapytaniem do API), slownik,
-pliki odkrecone i dolaczanie dokumentu w wiadomosci znakiem @. Gdy API nie dziala,
-blokuje. Podlaczenie w README, rozdzial „Agent przez lokalne API”.
+Blokada (hook): folder `paczka-agenta/` to gotowy folder roboczy z hookiem,
+zasadami dla agenta (CLAUDE.md) i skillem `cenzor-dokumenty`. Opis: paczka-agenta/README.md.
 
 ## Pomiar
 

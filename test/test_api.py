@@ -20,7 +20,7 @@ SKILL = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SKILL / "bin"))
 import api  # noqa: E402
 
-HOOK = SKILL / "hooki" / "cenzor_hook.py"
+HOOK = SKILL / "paczka-agenta" / ".claude" / "hooks" / "cenzor_hook.py"
 DOKUMENT = "Umowe podpisal Jan Kowalski, PESEL 85010212342.\n"
 
 
@@ -44,8 +44,9 @@ def zapytaj(adres, trasa, dane, naglowki=None):
         return e.code, json.loads(e.read())
 
 
-def hook(srodowisko, dane):
-    env = {**os.environ, "CENZOR_API": srodowisko["adres"], "CENZOR_KATALOG": str(srodowisko["katalog"])}
+def hook(srodowisko, dane, projekt=None):
+    env = {**os.environ, "CENZOR_API": srodowisko["adres"], "CENZOR_KATALOG": str(srodowisko["katalog"]),
+           "CLAUDE_PROJECT_DIR": str(projekt or srodowisko["katalog"])}
     wynik = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(dane), capture_output=True,
                            text=True, env=env, timeout=180)
     return json.loads(wynik.stdout) if wynik.stdout.strip() else None
@@ -112,72 +113,95 @@ def test_tylko_json_i_pelne_sciezki(srodowisko):
     assert kod == 400
 
 
-# --- hook ---
+# --- hook z paczki dla agenta ---
 
-def test_hook_podsuwa_kopie_dokumentu_word(srodowisko, tmp_path):
-    plik = dokument_word(tmp_path)
-    wynik = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Read",
-                              "tool_input": {"file_path": str(plik)}})
-    decyzja = wynik["hookSpecificOutput"]
-    assert decyzja["permissionDecision"] == "allow"
-    kopia = Path(decyzja["updatedInput"]["file_path"])
-    tekst = kopia.read_text(encoding="utf-8")
-    assert "[OSOBA_1]" in tekst and "Kowalski" not in tekst
+@pytest.fixture
+def projekt(tmp_path):
+    (tmp_path / "dokumenty").mkdir()
+    (tmp_path / "gotowe").mkdir()
+    return tmp_path
 
 
-def test_hook_blokuje_slownik_i_odkrecony_plik(srodowisko, tmp_path):
-    plik = tmp_path / "umowa.txt"
+def odczyt(srodowisko, projekt, sciezka):
+    return hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Read",
+                             "tool_input": {"file_path": str(sciezka)}}, projekt)
+
+
+def polecenie(srodowisko, projekt, tekst, narzedzie="Bash", pole="command"):
+    return hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": narzedzie,
+                             "tool_input": {pole: tekst}}, projekt)
+
+
+def decyzja(wynik):
+    return wynik["hookSpecificOutput"]["permissionDecision"] if wynik else "przepuszczone"
+
+
+def test_hook_podsuwa_kopie_word_i_tekstu_z_dokumentow(srodowisko, projekt):
+    for plik in (dokument_word(projekt / "dokumenty"), projekt / "dokumenty" / "notatka.txt"):
+        if plik.suffix == ".txt":
+            plik.write_text(DOKUMENT, encoding="utf-8")
+        wynik = odczyt(srodowisko, projekt, plik)
+        assert decyzja(wynik) == "allow"
+        tekst = Path(wynik["hookSpecificOutput"]["updatedInput"]["file_path"]).read_text(encoding="utf-8")
+        assert "[OSOBA_1]" in tekst and "Kowalski" not in tekst
+
+
+def test_hook_przepuszcza_zwykly_tekst_poza_dokumentami(srodowisko, projekt):
+    notatka = projekt / "plan.md"
+    notatka.write_text("Plan pracy", encoding="utf-8")
+    assert odczyt(srodowisko, projekt, notatka) is None
+
+
+def test_hook_blokuje_formaty_ktorych_cenzor_nie_czyta(srodowisko, projekt):
+    for nazwa in ("lista.xlsx", "stara.doc", "prezentacja.pptx", "dokumenty/skan.png"):
+        plik = projekt / nazwa
+        plik.write_bytes(b"x")
+        assert decyzja(odczyt(srodowisko, projekt, plik)) == "deny", nazwa
+
+
+def test_hook_blokuje_slownik_gotowe_i_odkrecony_plik(srodowisko, projekt):
+    plik = projekt / "dokumenty" / "umowa.txt"
     plik.write_text(DOKUMENT, encoding="utf-8")
     _, w = zapytaj(srodowisko["adres"], "/wytnij", {"plik": str(plik)})
-    gotowe = tmp_path / "odpowiedz-gotowa.txt"
+    gotowe = projekt / "gotowe" / "umowa-gotowa.txt"
     zapytaj(srodowisko["adres"], "/odkrec", {"tekst": w["tekst"], "slownik": w["slownik"], "wyjscie": str(gotowe)})
-    for sciezka in (w["slownik"], str(gotowe)):
-        wynik = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Read",
-                                  "tool_input": {"file_path": sciezka}})
-        assert wynik["hookSpecificOutput"]["permissionDecision"] == "deny"
-    wynik = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                              "tool_input": {"command": f"cat {gotowe}"}})
-    assert wynik["hookSpecificOutput"]["permissionDecision"] == "deny"
+    for sciezka in (w["slownik"], gotowe):
+        assert decyzja(odczyt(srodowisko, projekt, sciezka)) == "deny"
+    assert decyzja(polecenie(srodowisko, projekt, f"cat {gotowe}")) == "deny"
 
 
-def test_hook_terminal(srodowisko, tmp_path):
-    plik = dokument_word(tmp_path)
-    zly = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                            "tool_input": {"command": f"python3 -c 'print(open(\"{plik}\").read())'"}})
-    assert zly["hookSpecificOutput"]["permissionDecision"] == "deny"
-    lancuch = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                "tool_input": {"command": f"curl -s {srodowisko['adres']}/wytnij; cat {plik}"}})
-    assert lancuch["hookSpecificOutput"]["permissionDecision"] == "deny"
-    z_echo = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {
-        "command": f"curl -s {srodowisko['adres']}/wytnij -H 'Content-Type: application/json' "
-                   f"-d '{{\"plik\": \"{plik}\"}}'; echo; echo \"EXIT=$?\""}})
-    assert z_echo is None
-    lancuch = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                "tool_input": {"command": f"curl -s {srodowisko['adres']}/zdrowie && $(cat {plik})"}})
-    assert lancuch["hookSpecificOutput"]["permissionDecision"] == "deny"
-    dobry = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {
-        "command": f"curl -s {srodowisko['adres']}/wytnij -H 'Content-Type: application/json' "
-                   f"-d '{{\"plik\": \"{plik}\"}}'"}})
-    assert dobry is None
-    z_head = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {
-        "command": f"curl -s {srodowisko['adres']}/wytnij -H 'Content-Type: application/json' "
-                   f"-d '{{\"plik\": \"{plik}\"}}' | head -c 20000"}})
-    assert z_head is None
-    przemyt = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {
-        "command": f"curl -s {srodowisko['adres']}/zdrowie | python3 -c 'open(\"{plik}\")'"}})
-    assert przemyt["hookSpecificOutput"]["permissionDecision"] == "deny"
-    zwykly = hook(srodowisko, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                               "tool_input": {"command": "ls -la"}})
-    assert zwykly is None
+def test_hook_terminal(srodowisko, projekt):
+    plik = dokument_word(projekt / "dokumenty")
+    adres = srodowisko["adres"]
+    zle = [f"python3 -c 'print(open(\"{plik}\").read())'",
+           f"curl -s {adres}/wytnij; cat {plik}",
+           f"curl -s {adres}/zdrowie && $(cat {plik})",
+           f"curl -s {adres}/zdrowie -d '{plik}'",
+           "cat dokumenty/notatka.txt",
+           f"curl -s {adres}/zdrowie | python3 -c 'open(\"{plik}\")'"]
+    for tekst in zle:
+        assert decyzja(polecenie(srodowisko, projekt, tekst)) == "deny", tekst
+    dobre = [f"curl -s {adres}/wytnij -H 'Content-Type: application/json' -d '{{\"plik\": \"{plik}\"}}'",
+             f"curl -s {adres}/wytnij -H 'Content-Type: application/json' -d '{{\"plik\": \"{plik}\"}}' | head -c 2000",
+             f"curl -s {adres}/wytnij -H 'Content-Type: application/json' -d '{{\"plik\": \"{plik}\"}}'; echo \"EXIT=$?\"",
+             "ls -la dokumenty/", "ls -la", "git status"]
+    for tekst in dobre:
+        assert polecenie(srodowisko, projekt, tekst) is None, tekst
 
 
-def test_hook_blokuje_dolaczony_dokument_i_awarie_api(srodowisko, tmp_path):
-    wynik = hook(srodowisko, {"hook_event_name": "UserPromptSubmit", "prompt": "Streszcz @umowa.pdf"})
-    assert wynik["decision"] == "block"
-    plik = dokument_word(tmp_path)
+def test_hook_blokuje_szukanie_w_dokumentach(srodowisko, projekt):
+    assert decyzja(polecenie(srodowisko, projekt, str(projekt / "dokumenty"), "Grep", "path")) == "deny"
+    assert decyzja(polecenie(srodowisko, projekt, str(projekt), "Grep", "path")) == "deny"
+
+
+def test_hook_blokuje_dolaczony_dokument_i_awarie_api(srodowisko, projekt):
+    for wiadomosc in ("Streszcz @umowa.pdf", "Popraw @dokumenty/notatka.txt"):
+        wynik = hook(srodowisko, {"hook_event_name": "UserPromptSubmit", "prompt": wiadomosc}, projekt)
+        assert wynik["decision"] == "block", wiadomosc
+    assert hook(srodowisko, {"hook_event_name": "UserPromptSubmit", "prompt": "Napisz @Ania maila"}, projekt) is None
+    plik = dokument_word(projekt / "dokumenty")
     martwe = {**srodowisko, "adres": "http://127.0.0.1:9"}
-    wynik = hook(martwe, {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": str(plik)}})
-    assert wynik["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert decyzja(odczyt(martwe, projekt, plik)) == "deny"
 
 
 def test_ligatury_z_pdf_nie_chowaja_imienia():
