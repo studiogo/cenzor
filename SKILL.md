@@ -43,6 +43,34 @@ Tekst polski: dodaj `--jezyk pl`. Wymaga modelu `pl_core_news_lg`:
 
 Bez niego skrypt odmawia pracy zamiast po cichu przepuszczac nazwiska.
 
+## Agent przez lokalne API
+
+Dla agenta (Claude Code i inne): agent wysyla sciezke pliku, dostaje tekst ze
+znacznikami. Oryginalu, slownika ani odkreconego tekstu nie widzi nigdy.
+
+Uruchom API (zostaw otwarte w osobnym oknie terminala):
+
+    ~/.claude/skills/cenzor/venv/bin/python ~/.claude/skills/cenzor/bin/api.py
+
+Slucha tylko na 127.0.0.1:8770, bez kluczy. Wyciecie (pelna sciezka pliku):
+
+    curl -s http://127.0.0.1:8770/wytnij -H 'Content-Type: application/json' \
+      -d '{"plik": "/pelna/sciezka/umowa.docx"}'
+
+Odpowiedz: `tekst` ze znacznikami [OSOBA_1], `plik_anon` i `slownik` (sama sciezka).
+Odkrecenie: agent wysyla swoj tekst ze znacznikami i miejsce zapisu, API zapisuje
+plik z prawdziwymi danymi i odpowiada tylko sciezka:
+
+    curl -s http://127.0.0.1:8770/odkrec -H 'Content-Type: application/json' \
+      -d '{"tekst": "Umowa dla [OSOBA_1]...", "slownik": "/sciezka/umowa-anon-slownik.json", "wyjscie": "/sciezka/umowa-gotowa.txt"}'
+
+Zasady dla agenta:
+- Dokumentu z danymi nie otwieraj inaczej niz przez API (albo Read z hookiem ponizej).
+- Nie czytaj pliku `-slownik.json` ani pliku zapisanego przez /odkrec. Otwiera je czlowiek.
+
+Blokada (hook): folder `paczka-agenta/` to gotowy folder roboczy z hookiem,
+zasadami dla agenta (CLAUDE.md) i skillem `cenzor-dokumenty`. Opis: paczka-agenta/README.md.
+
 ## Pomiar
 
 Katalog `pomiar/` trzyma zestaw testowy i wyniki. Dokumentow w nim nie ma —

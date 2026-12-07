@@ -230,6 +230,33 @@ Repozytorium jest jednocześnie wtyczką. Skopiuj katalog do `~/.claude/skills/`
 (na Windowsie: `%USERPROFILE%\.claude\skills\`) i powiedz agentowi „zanonimizuj
 ten plik".
 
+## Agent przez lokalne API
+
+Agent nie musi widzieć dokumentu. Wysyła do Cenzora ścieżkę pliku i dostaje tekst
+ze znacznikami `[OSOBA_1]`. Słownik zostaje na Twoim dysku. Odpowiedź z prawdziwymi
+danymi Cenzor zapisuje do pliku, który otwierasz Ty, a agentowi zwraca tylko ścieżkę.
+
+1. Uruchom API i zostaw okno otwarte:
+
+   ```
+   venv/bin/python bin/api.py
+   ```
+
+   Słucha tylko na tym komputerze (`127.0.0.1:8770`), bez kluczy. Inny port: `CENZOR_API_PORT=8771`.
+
+2. Wycięcie: `POST /wytnij` z `{"plik": "/pełna/ścieżka/umowa.docx"}`.
+   Odkręcenie: `POST /odkrec` z `{"tekst": "...", "slownik": "...-slownik.json", "wyjscie": "/ścieżka/gotowe.txt"}`.
+   Przykłady z `curl` są w [SKILL.md](SKILL.md).
+
+3. Blokada, żeby agent nie przeczytał dokumentu przez pomyłkę: gotowa paczka
+   w folderze [`paczka-agenta/`](paczka-agenta/README.md). Skopiuj go jako swój
+   folder roboczy, wrzuć dokumenty do `dokumenty/` i uruchom w nim `claude`. W środku:
+   zasady dla agenta (`CLAUDE.md`), skill `cenzor-dokumenty`, hook i jego podłączenie.
+
+   Granica: hook rozpoznaje dokument po nazwie i folderze. Polecenie napisane tak,
+   żeby to ukryć, przejdzie. Hook chroni przed pomyłką agenta, nie przed kimś, kto
+   celowo go obchodzi. Zwykłego tekstu wklejonego do czatu nie zatrzyma.
+
 ## Licencja
 
 MIT — rób z tym, co chcesz.

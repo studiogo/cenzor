@@ -12,12 +12,22 @@ class BladOdczytu(Exception):
     pass
 
 
+# PDF potrafi zapisac "fi" jako jeden znak (ligatura). "Zoﬁa" nie jest wtedy
+# imieniem dla zadnego wzorca, wiec rozbijamy ligatury z powrotem na litery.
+LIGATURY = str.maketrans({"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi",
+                          "\ufb04": "ffl", "\ufb05": "st", "\ufb06": "st"})
+
+
+def rozdziel_ligatury(tekst):
+    return tekst.translate(LIGATURY)
+
+
 def _pdf(sciezka):
     try:
         from pdfminer.high_level import extract_text
     except ImportError:
         raise BladOdczytu("Brak biblioteki do PDF. Uruchom: pip install pdfminer.six")
-    tekst = extract_text(str(sciezka)) or ""
+    tekst = rozdziel_ligatury(extract_text(str(sciezka)) or "")
     if len(tekst.split()) < 5:
         raise BladOdczytu(
             f"{sciezka.name} to skan — sam obraz, bez warstwy tekstowej.\n"

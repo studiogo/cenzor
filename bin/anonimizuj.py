@@ -366,8 +366,15 @@ def znajdz(tekst_oryginalny, konfig):
     return czyste
 
 
-def podmien(tekst, trafienia):
-    slownik, licznik, czesci, ostatni = {}, {}, [], 0
+def podmien(tekst, trafienia, slownik=None):
+    """Podmienia trafienia na etykiety. Podany slownik (np. wspolny dla folderu) jest
+    kontynuowany: ta sama wartosc dostaje te sama etykiete, nowe numerujemy dalej."""
+    slownik = dict(slownik or {})
+    licznik, czesci, ostatni = {}, [], 0
+    for e in slownik:
+        m = re.fullmatch(r"\[(.+)_(\d+)\]", e)
+        if m:
+            licznik[m.group(1)] = max(licznik.get(m.group(1), 0), int(m.group(2)))
     for p, k, typ, fragment in trafienia:
         etykieta = ETYKIETY.get(typ, typ)
         istniejaca = next((e for e, o in slownik.items() if o == fragment), None)

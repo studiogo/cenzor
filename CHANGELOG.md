@@ -2,6 +2,14 @@
 
 ## Niewydane
 
+- Lokalne API dla agenta (`bin/api.py`, tylko 127.0.0.1, bez kluczy): `/wytnij` oddaje
+  tekst ze znacznikami, `/odkrec` zapisuje plik z prawdziwymi danymi i zwraca tylko
+  ścieżkę. Słownik zostaje na dysku
+- Paczka dla agenta (`paczka-agenta/`): folder roboczy z zasadami dla agenta, skillem
+  `cenzor-dokumenty` i hookiem. PDF i teksty z `dokumenty/` agent dostaje jako kopię
+  z Cenzora, Word przez API; Excel, PowerPoint, stary Word, obrazy, szukanie po treści,
+  otwieranie w terminalu, słownik, `gotowe/` i `@dokument` są blokowane
+- Ligatury z PDF („ﬁ”, „ﬂ”) rozbijane na litery, żeby imię „Zoﬁa” nie przechodziło
 - Instalator dla Windowsa: `instaluj.ps1`. Sam znajduje Pythona 3.10+, stawia
   środowisko, instaluje biblioteki i pobiera model języka
 - Osobne polecenia dla Windowsa w README i na stronie projektu (`venv\Scripts\python`)
